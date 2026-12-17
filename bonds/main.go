@@ -48,6 +48,8 @@ func (cuts bands) label(i int) string {
 	}
 }
 
+var coverageLabels = [...]string{"<1", "1 to <2", ">=2"}
+
 func coverageBand(icr float64) int {
 	if icr < 1 {
 		return 0
@@ -143,6 +145,8 @@ func run(args []string, w io.Writer) error {
 	market := f.String("market", "", "show spreads from MOEX history (YYYY-MM-DD), mirror:YYYY-MM-DD, or a saved market JSON file")
 	save := f.String("save-market", "", "save downloaded quotes and curve to a new JSON file for offline use")
 	minimum := f.Int64("min-turnover", 0, "minimum RUB turnover for the market summary (positive trades always required)")
+	premiums := f.Bool("premiums", false, "compare empirical premiums and leave-one-issuer-out errors with -market")
+	minPeers := f.Int("min-peers", 5, "minimum other issuers per coverage band for -premiums estimates")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
@@ -154,6 +158,12 @@ func run(args []string, w io.Writer) error {
 	}
 	if *minimum < 0 || (*market == "" && (*minimum != 0 || *save != "")) {
 		return fmt.Errorf("use -market with -save-market or a nonnegative -min-turnover")
+	}
+	if *premiums && *market == "" {
+		return fmt.Errorf("-premiums requires -market")
+	}
+	if *minPeers < 1 || (!*premiums && *minPeers != 5) {
+		return fmt.Errorf("use a positive -min-peers with -premiums")
 	}
 	cuts, err := parseBands(*sizes)
 	if err != nil {
@@ -185,13 +195,20 @@ func run(args []string, w io.Writer) error {
 		if i == len(rows) || rows[i].INN != *inn {
 			return fmt.Errorf("INN %s is absent from the bond snapshot", *inn)
 		}
-		rows = rows[i : i+1]
+		// The premium comparison needs the other issuers even for one INN.
+		if !*premiums {
+			rows = rows[i : i+1]
+		}
 		if *format == "" {
 			*format = "json"
 		}
 	}
 	if *market != "" {
-		return showMarket(w, s, rows, cuts, *format, *market, *save, *minimum)
+		opts := marketOptions{format: *format, input: *market, save: *save, minimum: *minimum}
+		if *premiums {
+			opts.minPeers, opts.inn = *minPeers, *inn
+		}
+		return showMarket(w, s, rows, cuts, opts)
 	}
 	switch *format {
 	case "", "summary":

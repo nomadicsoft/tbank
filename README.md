@@ -20,7 +20,15 @@ go run ./bonds -market mirror:2026-12-16 -save-market var/bonds/dec16.json
 go run ./bonds -market var/bonds/dec16.json -format csv > spreads.csv
 ```
 
-For direct MOEX daily data use `-market 2026-12-16`. See [market sources and exclusions](bonds/README.md#market-spreads) before comparing results. The archive filters out extreme yields.
+For direct MOEX daily data use `-market 2026-12-16`. See [market sources and exclusions](bonds/README.md#market-spreads) before comparing results. Archive yield filters can differ by date.
+
+Use `-premiums` to compare size and interest coverage, check estimation errors and review one issuer against other issuers. The [empirical results](bonds/PREMIUMS.md) explain why the revenue-only benchmark is worth keeping.
+
+```sh
+go run ./bonds -market var/bonds/dec16.json -premiums
+go run ./bonds -market var/bonds/dec16.json -premiums -inn 5835103100
+go run ./bonds -market var/bonds/dec16.json -premiums -format csv > issuer-review.csv
+```
 
 ## Stock/future strategy and position lifecycle
 

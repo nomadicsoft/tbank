@@ -70,7 +70,7 @@ go run ./bonds -market var/bonds/dec16.json -format json > spreads.json
 | Input | Price and yield | Limitations |
 | --- | --- | --- |
 | [MOEX ISS daily history](https://iss.moex.com/iss/history/engines/stock/markets/bonds/boards/TQCB/securities.json?date=2026-12-16&tradingsession=3&iss.meta=off) | Session 3 aggregate, `WAPRICE` in percent of par and its corresponding `YIELDATWAP` in percent per year. The importer follows `history.cursor` and checks each page. | The exchange returned HTTP 503 from the development environment. The direct parser was tested on synthetic multi-page fixtures. No yield ceiling is applied. |
-| [Third-party ISS archive](https://github.com/rudnitskiyds-prog/invest-analytics/blob/4eefb0fc0c73f01af56d68b861fcc0df593b04d6/public/data/screener_bonds.json) | The [collector](https://github.com/rudnitskiyds-prog/invest-analytics/blob/4eefb0fc0c73f01af56d68b861fcc0df593b04d6/scripts/collect_data.py) uses last price with previous-price fallback and effective yield with exchange-yield fallback. The CLI converts fractional yields to percentages and requires positive reported turnover. | Collection time is a proxy for trade time. The archive omits yields below −10% and above 100% and lacks separate call, put and coupon-type fields. The extreme end of the high-yield market is underrepresented. |
+| [Third-party ISS archive](https://github.com/rudnitskiyds-prog/invest-analytics/blob/4eefb0fc0c73f01af56d68b861fcc0df593b04d6/public/data/screener_bonds.json) | The [collector](https://github.com/rudnitskiyds-prog/invest-analytics/blob/4eefb0fc0c73f01af56d68b861fcc0df593b04d6/scripts/collect_data.py) uses last price with previous-price fallback and effective yield with exchange-yield fallback. The CLI converts fractional yields to percentages and requires positive reported turnover. | Collection time is a proxy for trade time. The 16 December snapshot omits yields below −10% and above 100% and lacks separate call, put and coupon-type fields. Earlier versions used different filters. |
 
 The archive lookup takes the latest file committed by the end of the Moscow calendar day, then checks the file's own timestamp. It rejects other dates and snapshots collected before 07:00 MSK. GitHub's anonymous API limits apply. Both sources use only TQCB with an exact match to the registry ISIN. When the feed provides only SECID it must equal that ISIN. Missing quotes can reflect other boards, expired issues or gaps in the source.
 
@@ -94,6 +94,27 @@ Each cell shows the number of distinct issuers and the median spread in basis po
 | ₽3bn and above | 17 / 660 | 13 / 405 | 12 / 733 |
 
 The medians do not consistently decline with rising coverage. Avoid treating this single snapshot as a rating scale. The screen rejects market dates before the registry snapshot. Later dates still use the embedded issuer universe until it is refreshed.
+
+## Empirical premiums and issuer review
+
+Add `-premiums` to any market run. A saved market file keeps the experiment offline.
+
+```sh
+go run ./bonds -market var/bonds/dec16.json -premiums
+go run ./bonds -market var/bonds/dec16.json -premiums -inn 5835103100
+go run ./bonds -market var/bonds/dec16.json -premiums -format csv > issuer-review.csv
+go run ./bonds -market var/bonds/dec16.json -premiums -format json > premiums.json
+go run ./bonds -market var/bonds/dec16.json -premiums -sizes 3,100 -min-peers 5
+go run ./bonds -market var/bonds/dec16.json -premiums -min-turnover 100000
+```
+
+- **Summary** shows the whole sample by revenue and interest coverage, then compares three methods by holding out each issuer in turn. The middle 50% of observations fall between P25 and P75. A dash means there is no estimate.
+- **CSV** keeps one row per registry ИНН. For market comparisons, filter to `peer_status=PRELIMINARY` and `market_status=OK`. Review `size_gap_bp` and `gap_bp` together. A positive gap means the observed spread exceeds the reference. A large gap may reflect a credit event, an unusual bond feature or thin trading.
+- **JSON** contains the cells, validation errors and issuer comparisons. A single `-inn` lookup shows that issuer and the other names in its revenue band. `in_premium_pool` identifies exactly which peers contributed to its estimate.
+
+The issuer's own issues never enter its reference values. Each coverage band needs `-min-peers` other issuers (default 5) to contribute to a fitted premium. Sparse bands retain their raw observations with `INSUFFICIENT_PEERS`. A qualifying issuer with no usable quote can receive a peer premium, while its observed spread, implied yield and gap remain empty. For individual issue exclusions rerun `-market` with the same ИНН and omit `-premiums`.
+
+See [the method and seven-date comparison](PREMIUMS.md) for the pooling rule, sensitivity checks and limitations.
 
 ## Refresh the issuer data
 

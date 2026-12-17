@@ -145,7 +145,7 @@ func screen(s snapshot, filings []filing, cuts bands) ([]issuer, error) {
 		if r.Profit != nil && r.Interest != nil && *r.Interest != 0 {
 			icr := float64(*r.Profit) / math.Abs(float64(*r.Interest))
 			r.ICR = &icr
-			r.CoverageBand = [...]string{"<1", "1 to <2", ">=2"}[coverageBand(icr)]
+			r.CoverageBand = coverageLabels[coverageBand(icr)]
 		}
 		if r.Revenue != nil && *r.Revenue > 0 {
 			r.SizeBand = cuts.label(cuts.index(*r.Revenue))
