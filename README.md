@@ -2,6 +2,19 @@
 
 Go CLI using the official Invest SDK. The original `search`, `list`, `info` and `export` commands remain available. `scan` tracks stock/future carry; `curve-scan` tracks four bond and interest-rate strategies; `relative-scan` adds six more relative-value families. All keep persistent paper positions, compare three trading-fee profiles and optionally send Telegram alerts. **They never place broker orders.**
 
+## Offline bond issuer research
+
+Run the standalone [bond screen](bonds/README.md) from the repository root with Go 1.24 or newer. It uses the embedded Bank of Russia registry and FY2025 standalone РСБУ accounts. It runs without a T-Bank account, API token, Python or network connection.
+
+```sh
+go run ./bonds                          # issuer counts by revenue and interest coverage
+go run ./bonds -inn 7708503727          # РЖД, statement source and all registered issues
+go run ./bonds -sizes 1,5               # try three revenue groups instead of two
+go run ./bonds -format csv > issuers.csv
+```
+
+The screen measures issuer coverage only. See [data sources, filters and refresh instructions](bonds/README.md) before interpreting the counts or updating the snapshot.
+
 ## Stock/future strategy and position lifecycle
 
 The scanner models buying fully funded RUB shares and selling matching **dated, physically delivered futures**. It verifies underlying identity, contract size, share lots, RUB conversion, margin, dates and executable order-book depth. Default stocks are SBER, SBERP, TATN, TATNP, GAZP and LKOH. Each stock is matched to its own future. Ordinary/preferred futures spreads use the separate `relative-scan` command.
