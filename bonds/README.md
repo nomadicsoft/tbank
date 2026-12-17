@@ -1,10 +1,10 @@
 # Russian bond issuer screen
 
-This command counts each legal issuer once, even when it has many issues. It combines the Bank of Russia registry with standalone annual РСБУ accounts by ИНН and checks ОГРН. The results are for credit research. They contain no prices, spreads, trading eligibility or orders.
+This command counts each legal issuer once, even when it has many issues. It combines the Bank of Russia registry with standalone annual РСБУ accounts by ИНН and checks ОГРН. The optional market screen joins fixed-rate issues to MOEX prices by ISIN and measures spreads over the OFZ curve. It does not determine trading eligibility or place orders.
 
 ## Run from the repository root
 
-Use Go 1.24 or newer. Only the Go standard library is required. Both input files are embedded in the executable. The command never loads broker settings or contacts external services.
+Use Go 1.24 or newer. Only the Go standard library is required. Both issuer input files are embedded in the executable. The command never loads broker settings. Network access is limited to explicit market downloads.
 
 ```sh
 go run ./bonds
@@ -46,7 +46,56 @@ All four financial lines are in **thousands of RUB** from a single annual statem
 4. `EXCLUDED` covers financial and public administration sectors (ОКВЭД K and O), missing ratios and missing or non-positive revenue. `NO_FIXED` retains other issuers without an issue whose CFI begins with `DBF`.
 5. `REVIEW` sets aside possible head offices (70.1), collection agencies (82.91 or ПКО in the name), unknown industries, missing or non-positive assets, and revenue below 5% of assets. These are provisional checks for misleading standalone figures, particularly at holding companies. Only `PRELIMINARY` enters the table.
 
-## Refresh the data
+## Market spreads
+
+Start with a dated market snapshot. The first two commands below are independent downloads. Use a completed trading day with a published [Bank of Russia OFZ curve](https://www.cbr.ru/hd_base/zcyc_params/). The CLI never switches sources or substitutes the previous day's curve on failure.
+
+```sh
+# Direct MOEX daily history
+go run ./bonds -market 2026-12-16 -save-market var/bonds/daily.json
+
+# Optional third-party intraday archive, tested on 14 and 16 December 2026
+go run ./bonds -market mirror:2026-12-16 -save-market var/bonds/dec16.json
+
+# Offline replay, using the same quotes and curve for all comparisons
+go run ./bonds -market var/bonds/dec16.json
+go run ./bonds -market var/bonds/dec16.json -inn 5835103100
+go run ./bonds -market var/bonds/dec16.json -min-turnover 100000 -sizes all
+go run ./bonds -market var/bonds/dec16.json -format csv > spreads.csv
+go run ./bonds -market var/bonds/dec16.json -format json > spreads.json
+```
+
+`-save-market` creates a new file, including the source URL, date, normalized RUB quotes and 12 curve nodes. Choose a new name for each download. The ignored `var/` directory keeps market data local. The CSV and JSON reports contain the calculated observations. Only the file written by `-save-market` can be replayed with `-market`.
+
+| Input | Price and yield | Limitations |
+| --- | --- | --- |
+| [MOEX ISS daily history](https://iss.moex.com/iss/history/engines/stock/markets/bonds/boards/TQCB/securities.json?date=2026-12-16&tradingsession=3&iss.meta=off) | Session 3 aggregate, `WAPRICE` in percent of par and its corresponding `YIELDATWAP` in percent per year. The importer follows `history.cursor` and checks each page. | The exchange returned HTTP 503 from the development environment. The direct parser was tested on synthetic multi-page fixtures. No yield ceiling is applied. |
+| [Third-party ISS archive](https://github.com/rudnitskiyds-prog/invest-analytics/blob/4eefb0fc0c73f01af56d68b861fcc0df593b04d6/public/data/screener_bonds.json) | The [collector](https://github.com/rudnitskiyds-prog/invest-analytics/blob/4eefb0fc0c73f01af56d68b861fcc0df593b04d6/scripts/collect_data.py) uses last price with previous-price fallback and effective yield with exchange-yield fallback. The CLI converts fractional yields to percentages and requires positive reported turnover. | Collection time is a proxy for trade time. The archive omits yields below −10% and above 100% and lacks separate call, put and coupon-type fields. The extreme end of the high-yield market is underrepresented. |
+
+The archive lookup takes the latest file committed by the end of the Moscow calendar day, then checks the file's own timestamp. It rejects other dates and snapshots collected before 07:00 MSK. GitHub's anonymous API limits apply. Both sources use only TQCB with an exact match to the registry ISIN. When the feed provides only SECID it must equal that ISIN. Missing quotes can reflect other boards, expired issues or gaps in the source.
+
+### Reading the results
+
+- The estimate follows [MOEX formula 31](https://www.moex.com/files/4pmhxzvda2tkqs08jcb19jmedh#page=12). Convert Macaulay duration in days to years using 365. Linearly interpolate the daily CBR zero yields at that duration. Compute `spread_bp = 100 × (yield_pct − ofz_pct)`. The published grid is rounded. Intraday observations and the daily curve have different timestamps. These estimates can differ from exchange G-spreads.
+- For example, the 16 December archive shows 68.601% for СтанкоМашСтрой, RU000A10D3R8. At 402 days, interpolation between the one-year rate of 14.35% and two-year rate of 15.16% gives 14.43211% and a spread of 5,416.89 bp.
+- CSV and JSON keep all registry DBF issues, including issuers outside the preliminary sample. Inspect `peer_status` for issuer eligibility and `market_status` for each issue. Missing fields stay blank or null. A zero yield is flagged for review. Negative spreads remain visible.
+- The summary requires a future maturity, positive turnover, positive price, a usable yield and a duration within 0.25–30 years. The daily feed also requires a positive trade count. Stale trades, reported early options or yield dates, and conflicting coupon descriptions are set aside. A `THIN` issue keeps its spread but falls below the optional RUB turnover floor.
+- Among eligible issues for each preliminary issuer, the highest turnover wins, with the lowest ISIN breaking ties. Filter on `selected=true` to reproduce the medians. This preserves one vote per ИНН. The results are descriptive. Credit events, guarantees, cash flows and sustained liquidity still need review before estimating a fair premium.
+
+### Observed intraday sample
+
+On 16 December 2026 at 17:24 MSK the archive matched 210 of 311 DBF issues from 138 preliminary issuers. Of these, 155 issues across **74 issuers** passed. The 55 other matches comprised 28 missing yields, 16 durations outside the curve, 5 without trades, 2 matured issues, 2 with options and 2 without a maturity date. A ₽100,000 minimum turnover reduced the sample to 131 issues across 67 issuers.
+
+Each cell shows the number of distinct issuers and the median spread in basis points with no additional turnover floor.
+
+| FY2025 revenue | ICR below 1× | 1× to below 2× | 2× and above |
+| --- | ---: | ---: | ---: |
+| Below ₽3bn | 8 / 4,231 | 11 / 4,758 | 13 / 1,759 |
+| ₽3bn and above | 17 / 660 | 13 / 405 | 12 / 733 |
+
+The medians do not consistently decline with rising coverage. Avoid treating this single snapshot as a rating scale. The screen rejects market dates before the registry snapshot. Later dates still use the embedded issuer universe until it is refreshed.
+
+## Refresh the issuer data
 
 The checked-in [snapshot.zip](data/snapshot.zip) contains a single UTF-8 JSON file. Its issue and statement arrays preserve the selected input fields before the join. It records SHA-256 sums of the CBR ZIP and uncompressed Parquet. To inspect the JSON, use `unzip -p bonds/data/snapshot.zip snapshot.json`.
 
