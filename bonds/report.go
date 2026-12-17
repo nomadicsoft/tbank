@@ -11,31 +11,44 @@ import (
 	"time"
 )
 
-func showMarket(w io.Writer, s snapshot, rows []issuer, cuts bands, format, arg, save string, minimum int64) error {
-	switch format {
+type marketOptions struct {
+	format, input, save string
+	minimum             int64
+	minPeers            int
+	inn                 string
+}
+
+func showMarket(w io.Writer, s snapshot, rows []issuer, cuts bands, opts marketOptions) error {
+	switch opts.format {
 	case "", "summary", "json", "csv":
 	default:
-		return fmt.Errorf("unknown format %q", format)
+		return fmt.Errorf("unknown format %q", opts.format)
 	}
-	m, err := loadMarket(arg, download)
+	if opts.inn != "" && opts.format == "summary" {
+		return fmt.Errorf("choose csv or json for a single issuer")
+	}
+	m, err := loadMarket(opts.input, download)
 	if err != nil {
 		return err
 	}
 	if m.Date < s.Date {
 		return fmt.Errorf("market date %s predates registry %s", m.Date, s.Date)
 	}
-	obs, err := measureAll(m, rows, minimum)
+	obs, err := measureAll(m, rows, opts.minimum)
 	if err != nil {
 		return err
 	}
-	if save != "" {
-		if err := saveMarket(save, m); err != nil {
+	if opts.save != "" {
+		if err := saveMarket(opts.save, m); err != nil {
 			return err
 		}
 	}
-	switch format {
+	if opts.minPeers > 0 {
+		return showPremiums(w, s, m, comparePeers(rows, obs, cuts, opts), opts)
+	}
+	switch opts.format {
 	case "csv":
-		return spreadCSV(w, s, m, obs, minimum)
+		return spreadCSV(w, s, m, obs, opts.minimum)
 	case "json":
 		type entry struct {
 			observation
@@ -54,9 +67,9 @@ func showMarket(w io.Writer, s snapshot, rows []issuer, cuts bands, format, arg,
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(map[string]any{"registry_date": s.Date, "fy": s.Year, "market_source": m.Source, "source_url": m.URL,
-			"trade_date": m.Date, "observed_at": m.AsOf, "min_turnover_rub": minimum, "observations": items})
+			"trade_date": m.Date, "observed_at": m.AsOf, "min_turnover_rub": opts.minimum, "observations": items})
 	default:
-		return spreadSummary(w, s, m, obs, cuts, minimum)
+		return spreadSummary(w, s, m, obs, cuts, opts.minimum)
 	}
 }
 
@@ -130,11 +143,7 @@ func spreadSummary(w io.Writer, s snapshot, m marketData, obs []observation, cut
 		}
 	}
 	t := tabwriter.NewWriter(w, 0, 4, 3, ' ', 0)
-	fmt.Fprintf(t, "%s  |  TQCB %s  |  CBR registry %s  |  FY%d\n", m.Source, m.Date, s.Date, s.Year)
-	if m.Source == mirror {
-		stamp, _ := time.Parse(time.RFC3339, m.AsOf)
-		fmt.Fprintf(t, "Intraday %s MSK vs daily OFZ. Archive omits yields outside -10%% to 100%%.\n", stamp.In(moscow).Format("15:04"))
-	}
+	marketHeader(t, s, m)
 	fmt.Fprintf(t, "Preliminary issuers: %d  |  DBF issues: %d  |  matched: %d  |  usable: %d  |  selected issuers: %d\n", len(issuers), fixed, matched, ok, selected)
 	fmt.Fprintf(t, "Positive turnover, minimum RUB %d. Cells show issuer count / median observed spread (bp).\n\n", minimum)
 	fmt.Fprintln(t, "Revenue (RUB bn)\tICR <1\t1 to <2\t>=2")
@@ -142,4 +151,12 @@ func spreadSummary(w io.Writer, s snapshot, m marketData, obs []observation, cut
 		fmt.Fprintf(t, "%s\t%s\t%s\t%s\n", cuts.label(i), medianCell(c[0]), medianCell(c[1]), medianCell(c[2]))
 	}
 	return t.Flush()
+}
+
+func marketHeader(w io.Writer, s snapshot, m marketData) {
+	fmt.Fprintf(w, "%s  |  TQCB %s  |  CBR registry %s  |  FY%d\n", m.Source, m.Date, s.Date, s.Year)
+	if m.Source == mirror {
+		stamp, _ := time.Parse(time.RFC3339, m.AsOf)
+		fmt.Fprintf(w, "Intraday %s MSK vs daily OFZ. Archive filters vary by date and may omit extreme yields.\n", stamp.In(moscow).Format("15:04"))
+	}
 }
