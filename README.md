@@ -2,9 +2,9 @@
 
 Go CLI using the official Invest SDK. The original `search`, `list`, `info` and `export` commands remain available. `scan` tracks stock/future carry; `curve-scan` tracks four bond and interest-rate strategies; `relative-scan` adds six more relative-value families. All keep persistent paper positions, compare three trading-fee profiles and optionally send Telegram alerts. **They never place broker orders.**
 
-## Offline bond issuer research
+## Bond issuer research and OFZ spreads
 
-Run the standalone [bond screen](bonds/README.md) from the repository root with Go 1.24 or newer. It uses the embedded Bank of Russia registry and FY2025 standalone РСБУ accounts. It runs without a T-Bank account, API token, Python or network connection.
+Run the standalone [bond screen](bonds/README.md) from the repository root with Go 1.24 or newer. The embedded Bank of Russia registry and FY2025 standalone РСБУ accounts work offline. The optional market screen needs network access only to download a new snapshot. Neither screen needs a T-Bank account, API token or Python.
 
 ```sh
 go run ./bonds                          # issuer counts by revenue and interest coverage
@@ -13,7 +13,14 @@ go run ./bonds -sizes 1,5               # try three revenue groups instead of tw
 go run ./bonds -format csv > issuers.csv
 ```
 
-The screen measures issuer coverage only. See [data sources, filters and refresh instructions](bonds/README.md) before interpreting the counts or updating the snapshot.
+To reproduce the 16 December 2026 **intraday** experiment, fetch the public archive and the same day's OFZ curve once, then reuse the saved JSON locally.
+
+```sh
+go run ./bonds -market mirror:2026-12-16 -save-market var/bonds/dec16.json
+go run ./bonds -market var/bonds/dec16.json -format csv > spreads.csv
+```
+
+For direct MOEX daily data use `-market 2026-12-16`. See [market sources and exclusions](bonds/README.md#market-spreads) before comparing results. The archive filters out extreme yields.
 
 ## Stock/future strategy and position lifecycle
 

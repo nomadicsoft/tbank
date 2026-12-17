@@ -1,4 +1,4 @@
-// Command bonds screens standalone annual issuer accounts without broker access.
+// Command bonds screens standalone annual issuer accounts and optional market spreads.
 package main
 
 import (
@@ -140,6 +140,9 @@ func run(args []string, w io.Writer) error {
 	format := f.String("format", "", "summary, csv or json")
 	sizes := f.String("sizes", "3", "annual revenue cuts in RUB billions, e.g. 1,5 or all")
 	only := f.Bool("rfsd-only", false, "skip verified fallback statements")
+	market := f.String("market", "", "show spreads from MOEX history (YYYY-MM-DD), mirror:YYYY-MM-DD, or a saved market JSON file")
+	save := f.String("save-market", "", "save downloaded quotes and curve to a new JSON file for offline use")
+	minimum := f.Int64("min-turnover", 0, "minimum RUB turnover for the market summary (positive trades always required)")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
@@ -148,6 +151,9 @@ func run(args []string, w io.Writer) error {
 	}
 	if *inn != "" && !validINN(*inn) {
 		return fmt.Errorf("invalid corporate INN %q", *inn)
+	}
+	if *minimum < 0 || (*market == "" && (*minimum != 0 || *save != "")) {
+		return fmt.Errorf("use -market with -save-market or a nonnegative -min-turnover")
 	}
 	cuts, err := parseBands(*sizes)
 	if err != nil {
@@ -183,6 +189,9 @@ func run(args []string, w io.Writer) error {
 		if *format == "" {
 			*format = "json"
 		}
+	}
+	if *market != "" {
+		return showMarket(w, s, rows, cuts, *format, *market, *save, *minimum)
 	}
 	switch *format {
 	case "", "summary":
